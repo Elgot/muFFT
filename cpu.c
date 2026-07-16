@@ -47,7 +47,8 @@ static void mufft_x86_cpuid(int func, int flags[4])
             : "=a"(flags[0]), "=S"(flags[1]), "=c"(flags[2]), "=d"(flags[3])
             : "a"(func), "c"(0));
 #elif defined(_MSC_VER)
-    __cpuid(flags, func);
+    // Use __cpuidex to pin the subleaf to 0; CPUID leaf 7 requires it.
+    __cpuidex(flags, func, 0);
 #else
 #warning "Unknown compiler. Cannot check CPUID with inline assembly."
     memset(flags, 0, 4 * sizeof(int));
@@ -104,10 +105,39 @@ unsigned mufft_get_cpu_flags(void)
 
     // Must only perform xgetbv check if we have 
     // AVX CPU support (guaranteed to have at least i686).
-    if (((flags[2] & avx_flags) == avx_flags) 
-            && ((mufft_xgetbv_x86(0) & 0x6) == 0x6))
+    if ((flags[2] & avx_flags) == avx_flags)
     {
-        cpu |= MUFFT_FLAG_CPU_AVX;
+        uint64_t xcr0 = mufft_xgetbv_x86(0);
+        if ((xcr0 & 0x6) == 0x6)
+        {
+            cpu |= MUFFT_FLAG_CPU_AVX;
+
+            unsigned has_fma = (flags[2] & (1 << 12)) != 0;
+            if (max_flag >= 7)
+            {
+                int ext_flags[4];
+                mufft_x86_cpuid(7, ext_flags);
+
+                if ((ext_flags[1] & (1 << 5)) != 0 && has_fma)
+                {
+                    cpu |= MUFFT_FLAG_CPU_AVX2;
+                }
+
+                // Require the common AVX-512 subset (F, DQ, BW, VL) which every
+                // AVX-512 CPU since Skylake-X implements. Compilers targeting
+                // AVX-512 (MSVC /arch:AVX512, GCC/Clang -march=x86-64-v4) assume
+                // this set, so gating on AVX512F alone would not be safe.
+                const unsigned avx512_flags =
+                        (1u << 16) | (1u << 17) | (1u << 30) | (1u << 31);
+
+                // XCR0 must also report that the OS saves opmask and ZMM state.
+                if (((unsigned)ext_flags[1] & avx512_flags) == avx512_flags
+                        && (xcr0 & 0xe6) == 0xe6)
+                {
+                    cpu |= MUFFT_FLAG_CPU_AVX512;
+                }
+            }
+        }
     }
 
     return cpu;

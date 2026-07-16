@@ -21,7 +21,13 @@
 #include "../fft_internal.h"
 
 #undef MANGLE
-#if __AVX__
+#if __AVX512F__
+#include <immintrin.h>
+#define MANGLE(x) x ## _avx512
+#elif __AVX2__ && __FMA__
+#include <immintrin.h>
+#define MANGLE(x) x ## _avx2
+#elif __AVX__
 #include <immintrin.h>
 #define MANGLE(x) x ## _avx
 #elif __SSE3__
@@ -34,7 +40,47 @@
 #error "This file must be built with x86 SSE/AVX support."
 #endif
 
-#if __AVX__
+#if __AVX512F__
+#define MM __m512
+#define VSIZE 8 // Complex numbers per vector
+#define permute_ps(a, x) _mm512_permute_ps(a, x)
+#define moveldup_ps(x) _mm512_moveldup_ps(x)
+#define movehdup_ps(x) _mm512_movehdup_ps(x)
+// vxorps on zmm registers requires AVX512DQ. The integer form is plain AVX512F and costs the same.
+#define xor_ps(a, b) (_mm512_castsi512_ps(_mm512_xor_epi32(_mm512_castps_si512(a), _mm512_castps_si512(b))))
+#define add_ps(a, b) _mm512_add_ps(a, b)
+#define sub_ps(a, b) _mm512_sub_ps(a, b)
+#define mul_ps(a, b) _mm512_mul_ps(a, b)
+// There is no vaddsubps at 512-bit width. cmul_ps uses the fmaddsub form instead, see below.
+#define fmaddsub_ps(a, b, c) _mm512_fmaddsub_ps(a, b, c)
+#define load_ps(addr) _mm512_load_ps((const float*)(addr))
+#define loadu_ps(addr) _mm512_loadu_ps((const float*)(addr))
+#define store_ps(addr, x) _mm512_store_ps((float*)(addr), x)
+#define storeu_ps(addr, x) _mm512_storeu_ps((float*)(addr), x)
+#define splat_const_complex(real, imag) _mm512_set4_ps(imag, real, imag, real)
+#define splat_const_dual_complex(a, b, real, imag) _mm512_set4_ps(imag, real, b, a)
+#define splat_complex(addr) (_mm512_castpd_ps(_mm512_broadcastsd_pd(_mm_load_sd((const double*)(addr)))))
+#define unpacklo_pd(a, b) (_mm512_castpd_ps(_mm512_unpacklo_pd(_mm512_castps_pd(a), _mm512_castps_pd(b))))
+#define unpackhi_pd(a, b) (_mm512_castpd_ps(_mm512_unpackhi_pd(_mm512_castps_pd(a), _mm512_castps_pd(b))))
+
+/// \brief Interleaves the lower 128-bit chunks (complex pairs) of two vectors.
+/// Returns [a.chunk0, b.chunk0, a.chunk1, b.chunk1].
+/// This generalizes _mm256_permute2f128_ps(a, b, (2 << 4) | (0 << 0)) to 512-bit width.
+static inline __m512 mufft_interleave_lo_512(__m512 a, __m512 b)
+{
+    const __m512i idx = _mm512_setr_epi64(0, 1, 8, 9, 2, 3, 10, 11);
+    return _mm512_castpd_ps(_mm512_permutex2var_pd(_mm512_castps_pd(a), idx, _mm512_castps_pd(b)));
+}
+
+/// \brief Interleaves the upper 128-bit chunks (complex pairs) of two vectors.
+/// Returns [a.chunk2, b.chunk2, a.chunk3, b.chunk3].
+/// This generalizes _mm256_permute2f128_ps(a, b, (3 << 4) | (1 << 0)) to 512-bit width.
+static inline __m512 mufft_interleave_hi_512(__m512 a, __m512 b)
+{
+    const __m512i idx = _mm512_setr_epi64(4, 5, 12, 13, 6, 7, 14, 15);
+    return _mm512_castpd_ps(_mm512_permutex2var_pd(_mm512_castps_pd(a), idx, _mm512_castps_pd(b)));
+}
+#elif __AVX__
 #define MM __m256
 #define VSIZE 4 // Complex numbers per vector
 #define permute_ps(a, x) _mm256_permute_ps(a, x)
@@ -45,6 +91,9 @@
 #define sub_ps(a, b) _mm256_sub_ps(a, b)
 #define mul_ps(a, b) _mm256_mul_ps(a, b)
 #define addsub_ps(a, b) _mm256_addsub_ps(a, b)
+#if __AVX2__ && __FMA__
+#define fmaddsub_ps(a, b, c) _mm256_fmaddsub_ps(a, b, c)
+#endif
 #define load_ps(addr) _mm256_load_ps((const float*)(addr))
 #define loadu_ps(addr) _mm256_loadu_ps((const float*)(addr))
 #define store_ps(addr, x) _mm256_store_ps((float*)(addr), x)
@@ -100,6 +149,18 @@ static inline __m128 splat_complex(const void *ptr)
 }
 #endif
 
+#ifdef fmaddsub_ps
+// AVX2/FMA and AVX-512 tiers: vfmaddsubps fuses the second multiply with the
+// add/subtract, saving one operation and shortening the dependency chain.
+// At 512-bit width this form is also mandatory since vaddsubps does not exist there.
+static inline MM cmul_ps(MM a, MM b)
+{
+    MM r3 = permute_ps(a, _MM_SHUFFLE(2, 3, 0, 1));
+    MM r1 = moveldup_ps(b);
+    MM r2 = movehdup_ps(b);
+    return fmaddsub_ps(a, r1, mul_ps(r2, r3));
+}
+#else
 static inline MM cmul_ps(MM a, MM b)
 {
     MM r3 = permute_ps(a, _MM_SHUFFLE(2, 3, 0, 1));
@@ -109,6 +170,7 @@ static inline MM cmul_ps(MM a, MM b)
     MM R1 = mul_ps(r2, r3);
     return addsub_ps(R0, R1);
 }
+#endif
 
 static void MANGLE(mufft_convolve_inner)(cfloat * MUFFT_RESTRICT output, const cfloat * MUFFT_RESTRICT input_a, const cfloat * MUFFT_RESTRICT input_b,
         float normalization, unsigned samples)
@@ -138,7 +200,10 @@ void MANGLE(mufft_resolve_c2r)(cfloat * MUFFT_RESTRICT output, const cfloat * MU
         MM a = load_ps(&input[i]);
         MM b = loadu_ps(&input[samples - i - (VSIZE - 1)]);
         b = permute_ps(xor_ps(b, flip_signs), _MM_SHUFFLE(1, 0, 3, 2));
-#if VSIZE == 4
+#if VSIZE == 8
+        // Reverse the four 128-bit chunks to complete the 8-wide complex reversal.
+        b = _mm512_shuffle_f32x4(b, b, 0x1b);
+#elif VSIZE == 4
         b = _mm256_permute2f128_ps(b, b, 1);
 #endif
         MM even = add_ps(a, b);
@@ -171,7 +236,10 @@ void MANGLE(mufft_resolve_r2c_full)(cfloat * MUFFT_RESTRICT output, const cfloat
         MM a = load_ps(&input[i]);
         MM b = loadu_ps(&input[samples - i - (VSIZE - 1)]);
         b = permute_ps(xor_ps(b, flip_signs), _MM_SHUFFLE(1, 0, 3, 2));
-#if VSIZE == 4
+#if VSIZE == 8
+        // Reverse the four 128-bit chunks to complete the 8-wide complex reversal.
+        b = _mm512_shuffle_f32x4(b, b, 0x1b);
+#elif VSIZE == 4
         b = _mm256_permute2f128_ps(b, b, 1);
 #endif
         MM fe = add_ps(a, b);
@@ -204,7 +272,10 @@ void MANGLE(mufft_resolve_r2c)(cfloat * MUFFT_RESTRICT output, const cfloat * MU
         MM a = load_ps(&input[i]);
         MM b = loadu_ps(&input[samples - i - (VSIZE - 1)]);
         b = permute_ps(xor_ps(b, flip_signs), _MM_SHUFFLE(1, 0, 3, 2));
-#if VSIZE == 4
+#if VSIZE == 8
+        // Reverse the four 128-bit chunks to complete the 8-wide complex reversal.
+        b = _mm512_shuffle_f32x4(b, b, 0x1b);
+#elif VSIZE == 4
         b = _mm256_permute2f128_ps(b, b, 1);
 #endif
         MM fe = add_ps(a, b);
@@ -231,7 +302,10 @@ void MANGLE(mufft_radix2_p1)(void * MUFFT_RESTRICT output_, const void * MUFFT_R
         MM r1 = sub_ps(a, b);
         a = unpacklo_pd(r0, r1);
         b = unpackhi_pd(r0, r1);
-#if VSIZE == 4
+#if VSIZE == 8
+        r0 = mufft_interleave_lo_512(a, b);
+        r1 = mufft_interleave_hi_512(a, b);
+#elif VSIZE == 4
         r0 = _mm256_permute2f128_ps(a, b, (2 << 4) | (0 << 0));
         r1 = _mm256_permute2f128_ps(a, b, (3 << 4) | (1 << 0));
 #else
@@ -262,7 +336,10 @@ void MANGLE(mufft_radix2_half_p1)(void * MUFFT_RESTRICT output_, const void * MU
         MM r1 = a;
         a = unpacklo_pd(r0, r1);
         MM b = unpackhi_pd(r0, r1);
-#if VSIZE == 4
+#if VSIZE == 8
+        r0 = mufft_interleave_lo_512(a, b);
+        r1 = mufft_interleave_hi_512(a, b);
+#elif VSIZE == 4
         r0 = _mm256_permute2f128_ps(a, b, (2 << 4) | (0 << 0));
         r1 = _mm256_permute2f128_ps(a, b, (3 << 4) | (1 << 0));
 #else
@@ -276,7 +353,11 @@ void MANGLE(mufft_radix2_half_p1)(void * MUFFT_RESTRICT output_, const void * MU
     }
 }
 
-#if VSIZE == 4
+#if VSIZE == 8
+#define RADIX2_P2_END \
+    a = mufft_interleave_lo_512(r0, r1); \
+    b = mufft_interleave_hi_512(r0, r1)
+#elif VSIZE == 4
 #define RADIX2_P2_END \
     a = _mm256_permute2f128_ps(r0, r1, (2 << 4) | (0 << 0)); \
     b = _mm256_permute2f128_ps(r0, r1, (3 << 4) | (1 << 0))
@@ -342,7 +423,21 @@ void MANGLE(mufft_radix2_generic)(void * MUFFT_RESTRICT output_, const void * MU
     }
 }
 
-#if VSIZE == 4
+#if VSIZE == 8
+// Completes the 8-wide 4x4 transpose of complex pairs. The chunk interleave
+// produces [i0 i1]-major intermediates, then one _mm512_shuffle_f32x4 level
+// splits them into the four output vectors, each holding the four butterfly
+// outputs of two consecutive input indices.
+#define RADIX4_P1_END \
+    MM t0 = mufft_interleave_lo_512(o0o1_lo, o2o3_lo); \
+    MM t1 = mufft_interleave_lo_512(o0o1_hi, o2o3_hi); \
+    MM t2 = mufft_interleave_hi_512(o0o1_lo, o2o3_lo); \
+    MM t3 = mufft_interleave_hi_512(o0o1_hi, o2o3_hi); \
+    o0 = _mm512_shuffle_f32x4(t0, t1, 0x44); \
+    o1 = _mm512_shuffle_f32x4(t0, t1, 0xee); \
+    o2 = _mm512_shuffle_f32x4(t2, t3, 0x44); \
+    o3 = _mm512_shuffle_f32x4(t2, t3, 0xee)
+#elif VSIZE == 4
 #define RADIX4_P1_END \
     o0 = _mm256_permute2f128_ps(o0o1_lo, o2o3_lo, (2 << 4) | (0 << 0)); \
     o1 = _mm256_permute2f128_ps(o0o1_hi, o2o3_hi, (2 << 4) | (0 << 0)); \
@@ -461,7 +556,27 @@ void MANGLE(mufft_radix4_generic)(void * MUFFT_RESTRICT output_, const void * MU
     }
 }
 
-#if VSIZE == 4
+#if VSIZE == 8
+// Completes the 8-wide 8x8 transpose of complex pairs: after this, output
+// vector k holds the eight butterfly outputs of input index k.
+#define RADIX8_P1_END \
+        MM t0 = mufft_interleave_lo_512(o0o1_lo, o2o3_lo); \
+        MM t1 = mufft_interleave_lo_512(o4o5_lo, o6o7_lo); \
+        MM t2 = mufft_interleave_hi_512(o0o1_lo, o2o3_lo); \
+        MM t3 = mufft_interleave_hi_512(o4o5_lo, o6o7_lo); \
+        MM t4 = mufft_interleave_lo_512(o0o1_hi, o2o3_hi); \
+        MM t5 = mufft_interleave_lo_512(o4o5_hi, o6o7_hi); \
+        MM t6 = mufft_interleave_hi_512(o0o1_hi, o2o3_hi); \
+        MM t7 = mufft_interleave_hi_512(o4o5_hi, o6o7_hi); \
+        o0 = _mm512_shuffle_f32x4(t0, t1, 0x44); \
+        o1 = _mm512_shuffle_f32x4(t4, t5, 0x44); \
+        o2 = _mm512_shuffle_f32x4(t0, t1, 0xee); \
+        o3 = _mm512_shuffle_f32x4(t4, t5, 0xee); \
+        o4 = _mm512_shuffle_f32x4(t2, t3, 0x44); \
+        o5 = _mm512_shuffle_f32x4(t6, t7, 0x44); \
+        o6 = _mm512_shuffle_f32x4(t2, t3, 0xee); \
+        o7 = _mm512_shuffle_f32x4(t6, t7, 0xee)
+#elif VSIZE == 4
 #define RADIX8_P1_END \
         o0 = _mm256_permute2f128_ps(o0o1_lo, o2o3_lo, (2 << 4) | (0 << 0)); \
         o1 = _mm256_permute2f128_ps(o4o5_lo, o6o7_lo, (2 << 4) | (0 << 0)); \

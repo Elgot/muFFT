@@ -23,5 +23,8 @@
 #define __SSE3__ 1
 #endif
 #undef __AVX__
+#undef __AVX2__
+#undef __FMA__
+#undef __AVX512F__
 #include "kernel.h"
 

@@ -25,5 +25,8 @@
 #ifndef __AVX__
 #define __AVX__ 1
 #endif
+#undef __AVX2__
+#undef __FMA__
+#undef __AVX512F__
 #include "kernel.h"
 

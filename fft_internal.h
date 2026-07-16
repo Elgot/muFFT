@@ -160,6 +160,8 @@ typedef void (*mufft_r2c_resolve_func)(cfloat * MUFFT_RESTRICT output, const cfl
     FFT_2D_FUNC(radix4_generic_vert, arch) \
     FFT_2D_FUNC(radix2_generic_vert, arch)
 
+DECLARE_FFT_CPU(avx512)
+DECLARE_FFT_CPU(avx2)
 DECLARE_FFT_CPU(avx)
 DECLARE_FFT_CPU(sse3)
 DECLARE_FFT_CPU(sse)
@@ -167,6 +169,10 @@ DECLARE_FFT_CPU(c)
 
 /// Internal flag used for choosing FFT routines
 #define MUFFT_FLAG_MASK_CPU MUFFT_FLAG_CPU_NO_SIMD
+/// Internal flag used for choosing FFT routines
+#define MUFFT_FLAG_CPU_AVX512 MUFFT_FLAG_CPU_NO_AVX512
+/// Internal flag used for choosing FFT routines
+#define MUFFT_FLAG_CPU_AVX2 MUFFT_FLAG_CPU_NO_AVX2
 /// Internal flag used for choosing FFT routines
 #define MUFFT_FLAG_CPU_AVX MUFFT_FLAG_CPU_NO_AVX
 /// Internal flag used for choosing FFT routines
@@ -199,8 +205,8 @@ unsigned mufft_get_cpu_flags(void);
 #define mufft_assert(x) ((void)0)
 #endif
 
-/// Number of samples we need to properly pad an array. This should be equal to the widest SIMD instruction set supported by muFFT. Currently, this is AVX 256-bit which holds 4 complex floats.
-#define MUFFT_PADDING_COMPLEX_SAMPLES 4
+/// Number of samples we need to properly pad an array. This should be equal to the widest SIMD instruction set supported by muFFT. Currently, this is AVX-512 which holds 8 complex floats.
+#define MUFFT_PADDING_COMPLEX_SAMPLES 8
 
 #endif
 

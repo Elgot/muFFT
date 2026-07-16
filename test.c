@@ -28,6 +28,11 @@
 
 #include <fftw3.h> // Used as a reference.
 
+// Number of CPU-flag combinations to sweep so every SIMD dispatch tier is
+// exercised. Covers all five disable-bits: NO_AVX, NO_SSE3, NO_SSE, NO_AVX2,
+// NO_AVX512 (values 0..31).
+#define MUFFT_TEST_TIER_COMBINATIONS 32u
+
 static void test_fft_2d(unsigned Nx, unsigned Ny, int direction, unsigned flags)
 {
     cfloat *input = mufft_alloc(Nx * Ny * sizeof(cfloat));
@@ -491,7 +496,7 @@ int main(void)
 {
     for (unsigned N = 2; N < 128 * 1024; N <<= 1)
     {
-        for (unsigned flags = 0; flags < 8; flags++)
+        for (unsigned flags = 0; flags < MUFFT_TEST_TIER_COMBINATIONS; flags++)
         {
             printf("Testing 1D forward transform size %u, flags = %u.\n", N, flags);
             test_fft_1d(N, -1, flags);
@@ -506,7 +511,7 @@ int main(void)
 
     for (unsigned N = 4; N < 128 * 1024; N <<= 1)
     {
-        for (unsigned flags = 0; flags < 8; flags++)
+        for (unsigned flags = 0; flags < MUFFT_TEST_TIER_COMBINATIONS; flags++)
         {
             printf("Testing 1D real-to-complex transform size %u, flags = %u.\n", N, flags);
             test_fft_1d_r2c(N, flags);
@@ -525,7 +530,7 @@ int main(void)
 
     for (unsigned N = 4; N < 32 * 1024; N <<= 1)
     {
-        for (unsigned flags = 0; flags < 8; flags++)
+        for (unsigned flags = 0; flags < MUFFT_TEST_TIER_COMBINATIONS; flags++)
         {
             printf("Testing 1D convolution transform size %u, flags = %u.\n", N, flags);
             test_conv(N, flags);
@@ -542,7 +547,7 @@ int main(void)
     {
         for (unsigned Nx = 2; Nx < 1024; Nx <<= 1)
         {
-            for (unsigned flags = 0; flags < 8; flags++)
+            for (unsigned flags = 0; flags < MUFFT_TEST_TIER_COMBINATIONS; flags++)
             {
                 printf("Testing 2D forward transform size %u-by-%u, flags = %u.\n", Nx, Ny, flags);
                 test_fft_2d(Nx, Ny, -1, flags);
@@ -560,7 +565,7 @@ int main(void)
     {
         for (unsigned Nx = 4; Nx < 1024; Nx <<= 1)
         {
-            for (unsigned flags = 0; flags < 8; flags++)
+            for (unsigned flags = 0; flags < MUFFT_TEST_TIER_COMBINATIONS; flags++)
             {
                 printf("Testing 2D real-to-complex transform size %u-by-%u, flags = %u.\n", Nx, Ny, flags);
                 test_fft_2d_r2c(Nx, Ny, flags);

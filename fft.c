@@ -181,6 +181,12 @@ struct fft_convolve_step
 static const struct fft_convolve_step convolve_table[] = {
 #define STAMP_CPU_CONVOLVE(arch, ext) \
     { .flags = arch, .func = mufft_convolve_ ## ext }
+#ifdef MUFFT_HAVE_AVX512
+    STAMP_CPU_CONVOLVE(MUFFT_FLAG_CPU_AVX512, avx512),
+#endif
+#ifdef MUFFT_HAVE_AVX2
+    STAMP_CPU_CONVOLVE(MUFFT_FLAG_CPU_AVX2, avx2),
+#endif
 #ifdef MUFFT_HAVE_AVX
     STAMP_CPU_CONVOLVE(MUFFT_FLAG_CPU_AVX, avx),
 #endif
@@ -202,6 +208,12 @@ static const struct fft_r2c_resolve_step fft_r2c_resolve_table[] = {
     { .flags = arch | MUFFT_FLAG_C2R, \
         .func = mufft_resolve_c2r_ ## ext, .minimum_elements = 2 * min_x }
 
+#ifdef MUFFT_HAVE_AVX512
+    STAMP_CPU_RESOLVE(MUFFT_FLAG_CPU_AVX512, avx512, 8),
+#endif
+#ifdef MUFFT_HAVE_AVX2
+    STAMP_CPU_RESOLVE(MUFFT_FLAG_CPU_AVX2, avx2, 4),
+#endif
 #ifdef MUFFT_HAVE_AVX
     STAMP_CPU_RESOLVE(MUFFT_FLAG_CPU_AVX, avx, 4),
 #endif
@@ -237,12 +249,18 @@ static const struct fft_step_1d fft_1d_table[] = {
     { .flags = arch | MUFFT_FLAG_DIRECTION_INVERSE, \
         .func = mufft_inverse_radix2_p2_ ## ext, .minimum_elements = 2 * min_x, .radix = 2, .fixed_p = 2, .minimum_p = ~0u }, \
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
-        .func = mufft_radix8_generic_ ## ext, .minimum_elements = 8 * min_x, .radix = 8, .minimum_p = 8 }, \
+        .func = mufft_radix8_generic_ ## ext, .minimum_elements = 8 * min_x, .radix = 8, .minimum_p = (min_x) > 8 ? (min_x) : 8 }, \
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
-        .func = mufft_radix4_generic_ ## ext, .minimum_elements = 4 * min_x, .radix = 4, .minimum_p = 4 }, \
+        .func = mufft_radix4_generic_ ## ext, .minimum_elements = 4 * min_x, .radix = 4, .minimum_p = (min_x) > 4 ? (min_x) : 4 }, \
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
-        .func = mufft_radix2_generic_ ## ext, .minimum_elements = 2 * min_x, .radix = 2, .minimum_p = 4 }
+        .func = mufft_radix2_generic_ ## ext, .minimum_elements = 2 * min_x, .radix = 2, .minimum_p = (min_x) > 4 ? (min_x) : 4 }
 
+#ifdef MUFFT_HAVE_AVX512
+    STAMP_CPU_1D(MUFFT_FLAG_CPU_AVX512, avx512, 8),
+#endif
+#ifdef MUFFT_HAVE_AVX2
+    STAMP_CPU_1D(MUFFT_FLAG_CPU_AVX2, avx2, 4),
+#endif
 #ifdef MUFFT_HAVE_AVX
     STAMP_CPU_1D(MUFFT_FLAG_CPU_AVX, avx, 4),
 #endif
@@ -274,6 +292,12 @@ static const struct fft_step_2d fft_2d_table[] = {
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
         .func = mufft_radix2_generic_vert_ ## ext, .minimum_elements_x = min_x, .minimum_elements_y = 2, .radix = 2, .minimum_p = 2 }
 
+#ifdef MUFFT_HAVE_AVX512
+    STAMP_CPU_2D(MUFFT_FLAG_CPU_AVX512, avx512, 8),
+#endif
+#ifdef MUFFT_HAVE_AVX2
+    STAMP_CPU_2D(MUFFT_FLAG_CPU_AVX2, avx2, 4),
+#endif
 #ifdef MUFFT_HAVE_AVX
     STAMP_CPU_2D(MUFFT_FLAG_CPU_AVX, avx, 4),
 #endif
@@ -591,7 +615,7 @@ mufft_plan_conv *mufft_create_plan_conv(unsigned N, unsigned flags, unsigned met
             break;
 
         case MUFFT_CONV_METHOD_FLAG_STEREO_MONO:
-            conv->block_size = N * sizeof(cfloat);
+            conv->block_size = (N + MUFFT_PADDING_COMPLEX_SAMPLES) * sizeof(cfloat);
             conv->plans[0] = mufft_create_plan_1d_c2c(N, MUFFT_FORWARD, flags | first_extra_flag);
             conv->plans[1] = mufft_create_plan_1d_r2c(N, flags | second_extra_flag | MUFFT_FLAG_FULL_R2C);
             conv->output_plan = mufft_create_plan_1d_c2c(N, MUFFT_INVERSE, flags);
