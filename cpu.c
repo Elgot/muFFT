@@ -143,6 +143,37 @@ unsigned mufft_get_cpu_flags(void)
     return cpu;
 }
 
+#elif defined(MUFFT_HAVE_NEON)
+
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM) || \
+        defined(__ARM_NEON) || defined(__ARM_NEON__)
+unsigned mufft_get_cpu_flags(void)
+{
+    // NEON is guaranteed here: it is a mandatory part of AArch64 and of
+    // Windows on ARM, and if this translation unit itself was compiled with
+    // NEON as a baseline target feature, the user has declared it mandatory.
+    return MUFFT_FLAG_CPU_NEON;
+}
+#elif defined(__linux__)
+#include <sys/auxv.h>
+// From <asm/hwcap.h>; defined here so plain libc headers suffice.
+#ifndef HWCAP_NEON
+#define HWCAP_NEON (1 << 12)
+#endif
+unsigned mufft_get_cpu_flags(void)
+{
+    // 32-bit ARMv7 Linux: NEON is an optional CPU feature (the armhf ABI
+    // only guarantees VFPv3-D16), so ask the kernel.
+    return (getauxval(AT_HWCAP) & HWCAP_NEON) ? MUFFT_FLAG_CPU_NEON : 0;
+}
+#else
+unsigned mufft_get_cpu_flags(void)
+{
+    // Unknown OS on 32-bit ARM: no reliable way to detect NEON, stay scalar.
+    return 0;
+}
+#endif
+
 #else
 unsigned mufft_get_cpu_flags(void)
 {

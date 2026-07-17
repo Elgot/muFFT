@@ -29,9 +29,9 @@
 #include <fftw3.h> // Used as a reference.
 
 // Number of CPU-flag combinations to sweep so every SIMD dispatch tier is
-// exercised. Covers all five disable-bits: NO_AVX, NO_SSE3, NO_SSE, NO_AVX2,
-// NO_AVX512 (values 0..31).
-#define MUFFT_TEST_TIER_COMBINATIONS 32u
+// exercised. Covers all six disable-bits: NO_AVX, NO_SSE3, NO_SSE, NO_AVX2,
+// NO_AVX512, NO_NEON (values 0..63).
+#define MUFFT_TEST_TIER_COMBINATIONS 64u
 
 static void test_fft_2d(unsigned Nx, unsigned Ny, int direction, unsigned flags)
 {

@@ -160,6 +160,7 @@ typedef void (*mufft_r2c_resolve_func)(cfloat * MUFFT_RESTRICT output, const cfl
     FFT_2D_FUNC(radix4_generic_vert, arch) \
     FFT_2D_FUNC(radix2_generic_vert, arch)
 
+DECLARE_FFT_CPU(neon)
 DECLARE_FFT_CPU(avx512)
 DECLARE_FFT_CPU(avx2)
 DECLARE_FFT_CPU(avx)
@@ -169,6 +170,8 @@ DECLARE_FFT_CPU(c)
 
 /// Internal flag used for choosing FFT routines
 #define MUFFT_FLAG_MASK_CPU MUFFT_FLAG_CPU_NO_SIMD
+/// Internal flag used for choosing FFT routines
+#define MUFFT_FLAG_CPU_NEON MUFFT_FLAG_CPU_NO_NEON
 /// Internal flag used for choosing FFT routines
 #define MUFFT_FLAG_CPU_AVX512 MUFFT_FLAG_CPU_NO_AVX512
 /// Internal flag used for choosing FFT routines

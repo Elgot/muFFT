@@ -18,8 +18,8 @@ It focuses particularly on linear convolution for audio applications and being o
    Supports both complex/real convolutions and real/real convolutions.
    The complex/real convolution is particularly useful for filtering interleaved stereo audio.
  - Designed and optimized for SIMD architectures,
-   with optimizations for SSE, SSE3 and AVX-256 currently implemented.
-   ARMv7 and ARMv8 NEON optimizations are expected to be implemented soon.
+   with optimizations for SSE, SSE3, AVX-256, AVX2/FMA and AVX-512 on x86,
+   and NEON on AArch64 and ARMv7, currently implemented.
  - Radix-2, radix-4 and radix-8 butterfly implementations.
  - Input and output does not have to be reordered, as is sometimes the case with FFT algorithms.
    muFFT implements the Stockham autosort algorithm to avoid any explicit permutation of FFT coefficients.

@@ -181,6 +181,9 @@ struct fft_convolve_step
 static const struct fft_convolve_step convolve_table[] = {
 #define STAMP_CPU_CONVOLVE(arch, ext) \
     { .flags = arch, .func = mufft_convolve_ ## ext }
+#ifdef MUFFT_HAVE_NEON
+    STAMP_CPU_CONVOLVE(MUFFT_FLAG_CPU_NEON, neon),
+#endif
 #ifdef MUFFT_HAVE_AVX512
     STAMP_CPU_CONVOLVE(MUFFT_FLAG_CPU_AVX512, avx512),
 #endif
@@ -208,6 +211,9 @@ static const struct fft_r2c_resolve_step fft_r2c_resolve_table[] = {
     { .flags = arch | MUFFT_FLAG_C2R, \
         .func = mufft_resolve_c2r_ ## ext, .minimum_elements = 2 * min_x }
 
+#ifdef MUFFT_HAVE_NEON
+    STAMP_CPU_RESOLVE(MUFFT_FLAG_CPU_NEON, neon, 2),
+#endif
 #ifdef MUFFT_HAVE_AVX512
     STAMP_CPU_RESOLVE(MUFFT_FLAG_CPU_AVX512, avx512, 8),
 #endif
@@ -255,6 +261,9 @@ static const struct fft_step_1d fft_1d_table[] = {
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
         .func = mufft_radix2_generic_ ## ext, .minimum_elements = 2 * min_x, .radix = 2, .minimum_p = (min_x) > 4 ? (min_x) : 4 }
 
+#ifdef MUFFT_HAVE_NEON
+    STAMP_CPU_1D(MUFFT_FLAG_CPU_NEON, neon, 2),
+#endif
 #ifdef MUFFT_HAVE_AVX512
     STAMP_CPU_1D(MUFFT_FLAG_CPU_AVX512, avx512, 8),
 #endif
@@ -292,6 +301,9 @@ static const struct fft_step_2d fft_2d_table[] = {
     { .flags = arch | MUFFT_FLAG_DIRECTION_ANY, \
         .func = mufft_radix2_generic_vert_ ## ext, .minimum_elements_x = min_x, .minimum_elements_y = 2, .radix = 2, .minimum_p = 2 }
 
+#ifdef MUFFT_HAVE_NEON
+    STAMP_CPU_2D(MUFFT_FLAG_CPU_NEON, neon, 2),
+#endif
 #ifdef MUFFT_HAVE_AVX512
     STAMP_CPU_2D(MUFFT_FLAG_CPU_AVX512, avx512, 8),
 #endif

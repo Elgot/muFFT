@@ -58,6 +58,8 @@ extern "C" {
 #define MUFFT_FLAG_CPU_NO_AVX2 (1 << 3)
 /// muFFT will not use the AVX-512 instruction set.
 #define MUFFT_FLAG_CPU_NO_AVX512 (1 << 4)
+/// muFFT will not use the ARM NEON (Advanced SIMD) instruction set.
+#define MUFFT_FLAG_CPU_NO_NEON (1 << 5)
 /// muFFT will not use the SSE3 instruction set.
 #define MUFFT_FLAG_CPU_NO_SSE3 (1 << 1)
 /// muFFT will not use the SSE instruction set.
